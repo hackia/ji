@@ -1,0 +1,11 @@
+[package]
+name = "ji"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+amentys-awq = "0.1.0"
+clap = "4.6.10"
+crossterm = "0.29.0"
+jinshu = "0.1.0"
+noun = "0.1.1"
