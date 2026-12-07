@@ -13,6 +13,7 @@ use crate::utils::{info, justified};
 use crate::vcs::store::{self, hex, read_noun};
 
 const COMMIT_MAGIC: &[u8] = b"jic1";
+const COMMIT_ROLE_MAGIC: &[u8] = b"jic2";
 const TREE_MAGIC: &[u8] = b"jit1";
 const FILE_KIND: u8 = 1;
 const DIR_KIND: u8 = 2;
@@ -28,24 +29,42 @@ pub struct Commit {
     pub what: Option<String>,
     pub how: Option<String>,
     pub context: Option<String>,
+    pub role_descriptions: BTreeMap<String, String>,
     pub author: String,
     pub author_key: [u8; 32],
     pub timestamp_utc: i64,
     pub files: Vec<String>,
 }
 
-pub fn commit_repository(root: &Path) {
-    if let Err(err) = commit_inner(root) {
-        info(&err, "error");
+pub fn parse_role_description(value: &str) -> Result<(String, String), String> {
+    let (role, description) = value.split_once('=').ok_or("utilisez ROLE=DESCRIPTION")?;
+    let role = role.trim();
+    let description = description.trim();
+    if role.is_empty() || description.is_empty() {
+        return Err("le rôle et sa description ne peuvent pas être vides".into());
     }
+    Ok((role.to_string(), description.to_string()))
 }
 
-fn commit_inner(root: &Path) -> Result<(), String> {
+pub fn commit_repository(root: &Path, descriptions: Vec<(String, String)>) -> Result<(), String> {
+    commit_inner(root, descriptions)
+}
+
+fn commit_inner(root: &Path, descriptions: Vec<(String, String)>) -> Result<(), String> {
     let ji = root.join(".ji");
     if !ji.exists() {
         return Err("not a repository (run ji init)".into());
     }
 
+    let mut role_descriptions = BTreeMap::new();
+    for (role, description) in descriptions {
+        if role_descriptions
+            .insert(role.clone(), description)
+            .is_some()
+        {
+            return Err(format!("description en double pour le rôle : {role}"));
+        }
+    }
     let answers = prompt()?;
     let key = load_or_create_key(&ji.join("key"))?;
     let author_key = key.verifying_key().to_bytes();
@@ -62,6 +81,7 @@ fn commit_inner(root: &Path) -> Result<(), String> {
         what: answers.what,
         how: answers.how,
         context: answers.context,
+        role_descriptions,
         author: author_name(),
         author_key,
         timestamp_utc,
@@ -79,6 +99,10 @@ fn commit_inner(root: &Path) -> Result<(), String> {
     if let Some(how) = &commit.how {
         println!("  comment");
         justified(how);
+    }
+    for (role, description) in &commit.role_descriptions {
+        println!("  rôle : {role}");
+        justified(description);
     }
     let when = DateTime::from_timestamp_millis(commit.timestamp_utc)
         .map(|t| t.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
@@ -195,7 +219,11 @@ fn previous_commit(root: &Path) -> Option<(Noun, Commit)> {
 impl Commit {
     pub fn canonical(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(COMMIT_MAGIC);
+        out.extend_from_slice(if self.role_descriptions.is_empty() {
+            COMMIT_MAGIC
+        } else {
+            COMMIT_ROLE_MAGIC
+        });
         match &self.parent {
             Some(parent) => {
                 out.push(1);
@@ -221,13 +249,23 @@ impl Commit {
         for file in &files {
             push_str(&mut out, file);
         }
+        if !self.role_descriptions.is_empty() {
+            out.extend_from_slice(&(self.role_descriptions.len() as u32).to_le_bytes());
+            for (role, description) in &self.role_descriptions {
+                push_str(&mut out, role);
+                push_str(&mut out, description);
+            }
+        }
         out
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 4 + 1 + 32 + 32 + 8 + 32 || &bytes[..4] != COMMIT_MAGIC {
+        if bytes.len() < 4 + 1 + 32 + 32 + 8 + 32
+            || (&bytes[..4] != COMMIT_MAGIC && &bytes[..4] != COMMIT_ROLE_MAGIC)
+        {
             return None;
         }
+        let has_roles = &bytes[..4] == COMMIT_ROLE_MAGIC;
         let mut rest = &bytes[4..];
         let flag = take_u8(&mut rest)?;
         let parent_bytes: [u8; 32] = take_array(&mut rest)?;
@@ -257,6 +295,23 @@ impl Commit {
         for _ in 0..count {
             files.push(take_str(&mut rest)?);
         }
+        let mut role_descriptions = BTreeMap::new();
+        if has_roles {
+            let count = u32::from_le_bytes(take_array(&mut rest)?) as usize;
+            if count == 0 || count > 1_000_000 {
+                return None;
+            }
+            for _ in 0..count {
+                let role = take_str(&mut rest)?;
+                let description = take_str(&mut rest)?;
+                if role.trim().is_empty()
+                    || description.trim().is_empty()
+                    || role_descriptions.insert(role, description).is_some()
+                {
+                    return None;
+                }
+            }
+        }
         if !rest.is_empty() || title.is_empty() || why.is_empty() {
             return None;
         }
@@ -268,6 +323,7 @@ impl Commit {
             what,
             how,
             context,
+            role_descriptions,
             author,
             author_key,
             timestamp_utc,
@@ -289,8 +345,7 @@ impl Commit {
 pub fn load_verified(root: &Path, noun: &Noun) -> Option<(Commit, bool)> {
     let body = store::read_object(root, noun)?;
     let commit = Commit::decode(&body)?;
-    let signed = store::read_signature(root, noun)
-        .is_some_and(|sig| commit.verify(&body, &sig));
+    let signed = store::read_signature(root, noun).is_some_and(|sig| commit.verify(&body, &sig));
     Some((commit, signed))
 }
 
@@ -389,7 +444,11 @@ fn changed_files(root: &Path, parent: Option<&Noun>, tree: &Noun) -> Result<Vec<
         .filter(|(path, noun)| prev.get(*path) != Some(*noun))
         .map(|(path, _)| path.clone())
         .collect();
-    changed.extend(prev.keys().filter(|path| !next.contains_key(*path)).cloned());
+    changed.extend(
+        prev.keys()
+            .filter(|path| !next.contains_key(*path))
+            .cloned(),
+    );
     changed.sort();
     Ok(changed)
 }
@@ -464,6 +523,7 @@ mod tests {
             what: None,
             how: Some("Vérification avant insertion.".into()),
             context: None,
+            role_descriptions: BTreeMap::new(),
             author: "ada".into(),
             author_key: [7; 32],
             timestamp_utc: 1_700_000_000_000,
@@ -474,9 +534,44 @@ mod tests {
     #[test]
     fn commit_roundtrip_ignores_timezone() {
         let commit = sample();
+        assert!(commit.canonical().starts_with(COMMIT_MAGIC));
         let decoded = Commit::decode(&commit.canonical()).unwrap();
         assert_eq!(decoded, commit);
         assert_eq!(decoded.canonical(), commit.canonical());
+    }
+
+    #[test]
+    fn role_descriptions_roundtrip_and_are_signed() {
+        let key = SigningKey::from_bytes(&[9; 32]);
+        let mut commit = sample();
+        commit.author_key = key.verifying_key().to_bytes();
+        commit
+            .role_descriptions
+            .insert("designer".into(), "Formulaire mis à jour.".into());
+        commit
+            .role_descriptions
+            .insert("dev".into(), "Validation ajoutée.".into());
+        let body = commit.canonical();
+        assert!(body.starts_with(COMMIT_ROLE_MAGIC));
+        assert_eq!(Commit::decode(&body), Some(commit.clone()));
+        let signature = key.sign(&body).to_bytes();
+        assert!(commit.verify(&body, &signature));
+        commit
+            .role_descriptions
+            .insert("dev".into(), "Autre texte.".into());
+        assert!(!commit.verify(&commit.canonical(), &signature));
+        assert!(Commit::decode(&body[..body.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn role_description_requires_role_and_text() {
+        assert_eq!(
+            parse_role_description(" dev = Texte = détail ").unwrap(),
+            ("dev".into(), "Texte = détail".into())
+        );
+        for value in ["dev", "=texte", "dev= ", " =texte"] {
+            assert!(parse_role_description(value).is_err());
+        }
     }
 
     #[test]

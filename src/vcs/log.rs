@@ -3,7 +3,7 @@ use std::path::Path;
 use jinshu::node::TrieNode;
 
 use crate::utils::{info, justified};
-use crate::vcs::commit::load_verified;
+use crate::vcs::commit::{Commit, load_verified};
 use crate::vcs::store::{hex, load_page, lookup, read_index, read_noun};
 
 fn message(node: &TrieNode) -> String {
@@ -14,7 +14,7 @@ fn message(node: &TrieNode) -> String {
     String::from_utf8_lossy(&node.payload[..n]).into_owned()
 }
 
-pub fn log(root: &Path) {
+pub fn log(root: &Path, role: Option<&str>) {
     let ji = root.join(".ji");
     if !ji.exists() {
         info("Not a repository", "error");
@@ -29,7 +29,7 @@ pub fn log(root: &Path) {
         return;
     };
 
-    if log_commits(root, &head) {
+    if log_commits(root, &head, role) {
         return;
     }
 
@@ -60,7 +60,12 @@ pub fn log(root: &Path) {
     }
 }
 
-fn log_commits(root: &Path, head: &noun::Noun) -> bool {
+fn description<'a>(commit: &'a Commit, role: Option<&str>) -> &'a str {
+    role.and_then(|role| commit.role_descriptions.get(role))
+        .map_or(&commit.why, String::as_str)
+}
+
+fn log_commits(root: &Path, head: &noun::Noun, role: Option<&str>) -> bool {
     if load_verified(root, head).is_none() {
         return false;
     }
@@ -76,13 +81,50 @@ fn log_commits(root: &Path, head: &noun::Noun) -> bool {
             info("commit missing", "miss");
             break;
         };
-        let badge = if signed { hex(&current) } else { "bad sig".into() };
+        let badge = if signed {
+            hex(&current)
+        } else {
+            "bad sig".into()
+        };
         info(&commit.title, &badge);
-        justified(&commit.why);
+        justified(description(&commit, role));
         let Some(parent) = commit.parent else {
             break;
         };
         current = parent;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn role_description_falls_back_to_general_description() {
+        let mut commit = Commit {
+            parent: None,
+            tree: noun::Noun::of(b"tree"),
+            title: "Connexion".into(),
+            why: "Description générale".into(),
+            what: None,
+            how: None,
+            context: None,
+            role_descriptions: BTreeMap::new(),
+            author: "ada".into(),
+            author_key: [0; 32],
+            timestamp_utc: 0,
+            files: vec![],
+        };
+        commit
+            .role_descriptions
+            .insert("designer".into(), "Nouveau formulaire".into());
+        assert_eq!(description(&commit, None), "Description générale");
+        assert_eq!(description(&commit, Some("designer")), "Nouveau formulaire");
+        assert_eq!(
+            description(&commit, Some("testeur")),
+            "Description générale"
+        );
+    }
 }
