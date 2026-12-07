@@ -12,6 +12,8 @@ fn cli() -> Command {
         .subcommand_required(true)
         .subcommand(Command::new("init").about("Initialize the repository"))
         .subcommand(Command::new("mount").about("Mount a commit"))
+        .subcommand(Command::new("status").about("Show repository status"))
+        .subcommand(Command::new("log").about("Show commit history"))
 }
 
 fn main() {
@@ -23,6 +25,12 @@ fn main() {
         }
         Some(("mount", _)) => {
             ok("Mounting a commit.");
+        }
+        Some(("status", _)) => {
+            crate::vcs::status::status(std::path::Path::new("."));
+        }
+        Some(("log", _)) => {
+            crate::vcs::log::log(std::path::Path::new("."));
         }
         _ => unreachable!(),
     }
