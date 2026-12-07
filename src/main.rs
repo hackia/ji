@@ -14,6 +14,7 @@ fn cli() -> Command {
         .subcommand(Command::new("mount").about("Mount a commit"))
         .subcommand(Command::new("status").about("Show repository status"))
         .subcommand(Command::new("log").about("Show commit history"))
+        .subcommand(Command::new("commit").about("Record a signed commit"))
 }
 
 fn main() {
@@ -31,6 +32,9 @@ fn main() {
         }
         Some(("log", _)) => {
             crate::vcs::log::log(std::path::Path::new("."));
+        }
+        Some(("commit", _)) => {
+            crate::vcs::commit::commit_repository(std::path::Path::new("."));
         }
         _ => unreachable!(),
     }

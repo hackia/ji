@@ -9,3 +9,9 @@ clap = "4.6.10"
 crossterm = "0.29.0"
 jinshu = "0.1.0"
 noun = "0.1.1"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+inquire = "0.9.5"
+justify = "0.1"
+chrono = "0.4"
+iana-time-zone = "0.1"

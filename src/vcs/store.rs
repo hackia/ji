@@ -43,3 +43,31 @@ pub fn load_page(lba: u64) -> Option<TrieNode> {
 pub fn hex(noun: &Noun) -> String {
     noun.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
+
+pub fn object_path(root: &Path, noun: &Noun) -> std::path::PathBuf {
+    root.join(".ji/objects").join(hex(noun))
+}
+
+pub fn read_object(root: &Path, noun: &Noun) -> Option<Vec<u8>> {
+    fs::read(object_path(root, noun)).ok()
+}
+
+pub fn write_object(root: &Path, noun: &Noun, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = root.join(".ji/objects");
+    fs::create_dir_all(&dir)?;
+    let path = dir.join(hex(noun));
+    if !path.exists() {
+        fs::write(path, bytes)?;
+    }
+    Ok(())
+}
+
+pub fn read_signature(root: &Path, noun: &Noun) -> Option<Vec<u8>> {
+    fs::read(root.join(".ji/objects").join(format!("{}.sig", hex(noun)))).ok()
+}
+
+pub fn write_signature(root: &Path, noun: &Noun, signature: &[u8]) -> std::io::Result<()> {
+    let dir = root.join(".ji/objects");
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join(format!("{}.sig", hex(noun))), signature)
+}

@@ -2,7 +2,8 @@ use std::path::Path;
 
 use jinshu::node::TrieNode;
 
-use crate::utils::info;
+use crate::utils::{info, justified};
+use crate::vcs::commit::load_verified;
 use crate::vcs::store::{hex, load_page, lookup, read_index, read_noun};
 
 fn message(node: &TrieNode) -> String {
@@ -27,6 +28,10 @@ pub fn log(root: &Path) {
         info("index unreadable", "error");
         return;
     };
+
+    if log_commits(root, &head) {
+        return;
+    }
 
     let mut current = head;
     let mut seen = Vec::new();
@@ -53,4 +58,31 @@ pub fn log(root: &Path) {
         };
         current = parent.clone();
     }
+}
+
+fn log_commits(root: &Path, head: &noun::Noun) -> bool {
+    if load_verified(root, head).is_none() {
+        return false;
+    }
+    let mut current = head.clone();
+    let mut seen = Vec::new();
+    loop {
+        if seen.contains(&current) {
+            info("cycle in history", "error");
+            break;
+        }
+        seen.push(current.clone());
+        let Some((commit, signed)) = load_verified(root, &current) else {
+            info("commit missing", "miss");
+            break;
+        };
+        let badge = if signed { hex(&current) } else { "bad sig".into() };
+        info(&commit.title, &badge);
+        justified(&commit.why);
+        let Some(parent) = commit.parent else {
+            break;
+        };
+        current = parent;
+    }
+    true
 }
