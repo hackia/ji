@@ -3,6 +3,10 @@
 ## Descriptions des commits par rôle
 
 `ji commit` demande toujours un titre et une description générale (« Pourquoi »).
+Le titre se saisit directement. Pour « Pourquoi » et les champs facultatifs
+« Quoi », « Comment » et « Contexte », appuyez sur `e` pour ouvrir l'éditeur,
+puis sur Entrée pour valider ; Entrée ou Échap permet de passer un champ
+facultatif. L'éditeur est choisi via `VISUAL`, puis `EDITOR` (sinon `nano`).
 Il est possible d'ajouter des descriptions facultatives pour différents rôles :
 
 ```sh

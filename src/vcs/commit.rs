@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use inquire::validator::ValueRequiredValidator;
-use inquire::{Confirm, Text};
+use inquire::validator::{ErrorMessage, Validation};
+use inquire::{Confirm, Editor, Text};
 use noun::Noun;
 use rand_core::OsRng;
 
@@ -140,15 +140,14 @@ struct Answers {
 }
 
 fn prompt() -> Result<Answers, String> {
-    let required = ValueRequiredValidator::new("obligatoire");
     let title = Text::new("Titre")
-        .with_validator(required.clone())
+        .with_validator(required)
         .with_help_message("résumé court du changement")
         .prompt()
         .map_err(prompt_err)?;
-    let why = Text::new("Pourquoi")
+    let why = Editor::new("Pourquoi")
         .with_validator(required)
-        .with_help_message("le besoin ou le problème, pas seulement le diff")
+        .with_help_message("e : ouvrir l'éditeur ; décrivez le besoin ou le problème")
         .prompt()
         .map_err(prompt_err)?;
     Ok(Answers {
@@ -160,9 +159,17 @@ fn prompt() -> Result<Answers, String> {
     })
 }
 
+fn required(input: &str) -> Result<Validation, inquire::error::CustomUserError> {
+    Ok(if input.trim().is_empty() {
+        Validation::Invalid(ErrorMessage::from("obligatoire"))
+    } else {
+        Validation::Valid
+    })
+}
+
 fn optional(label: &str) -> Result<Option<String>, String> {
-    match Text::new(label)
-        .with_help_message("entrée vide pour passer")
+    match Editor::new(label)
+        .with_help_message("e : ouvrir l'éditeur ; entrée ou échap pour passer")
         .prompt_skippable()
         .map_err(prompt_err)?
     {
@@ -572,6 +579,15 @@ mod tests {
         for value in ["dev", "=texte", "dev= ", " =texte"] {
             assert!(parse_role_description(value).is_err());
         }
+    }
+
+    #[test]
+    fn required_prompt_rejects_whitespace() {
+        assert!(matches!(required(" \n\t").unwrap(), Validation::Invalid(_)));
+        assert!(matches!(
+            required(" une raison ").unwrap(),
+            Validation::Valid
+        ));
     }
 
     #[test]
