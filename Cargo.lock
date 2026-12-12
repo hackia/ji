@@ -543,23 +543,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
-name = "ji"
-version = "0.1.0"
-dependencies = [
- "amentys-awq",
- "chrono",
- "clap",
- "crossterm",
- "ed25519-dalek",
- "iana-time-zone",
- "inquire",
- "jinshu",
- "justify",
- "noun",
- "rand_core",
-]
-
-[[package]]
 name = "jinshu"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1149,6 +1132,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link 0.101.0",
+]
+
+[[package]]
+name = "xqw"
+version = "0.1.0"
+dependencies = [
+ "amentys-awq",
+ "chrono",
+ "clap",
+ "crossterm",
+ "ed25519-dalek",
+ "iana-time-zone",
+ "inquire",
+ "jinshu",
+ "justify",
+ "noun",
+ "rand_core",
 ]
 
 [[package]]
